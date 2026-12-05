@@ -1,6 +1,7 @@
 const $ = (q, e = document) => e.querySelector(q),
   $$ = (q, e = document) => [...e.querySelectorAll(q)];
 const L = (a, f) => a.map(f).join('');
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const ico = (n, c) => `<svg class="i ${c || ''}"><use href="${appUrl('assets/icons.svg')}#i-${n}"/></svg>`;
 
 const P = (n) =>
@@ -10,14 +11,14 @@ const ago = (t) => Math.max(1, Math.round((Date.now() - t) / 6e4)) + ' min';
 
 const M = (id) => MENU.find((m) => m.id == id);
 const sum = (o) => o.subtotal != null ? +o.subtotal : o.it.reduce((s, [i, q]) => s + (M(i)?.p || 0) * q, 0);
-const lines = (o) => o.it.map(([i, q]) => q + '× ' + M(i).n).join(', ');
+const lines = (o) => o.it.map(([i, q, , snapshot]) => q + '× ' + (snapshot?.n || M(i)?.n || 'Item')).join(', ');
 const live = () => S.orders.filter((o) => !['paid', 'cancelled', 'refunded'].includes(o.st));
 const lg = (t) => T.log.unshift([clock(), R[me].n, t]);
 const chip = (t, c) => `<span class="chip ${c || ''}">${t}</span>`;
 const tabs = (a, cur, arr) =>
   `<div class="row rise" style="flex-wrap:wrap">${L(arr, ([k, l]) => `<button class="pill ${cur == k ? 'on' : ''}" data-a="${a}" data-v="${k}">${l}</button>`)}</div>`;
 const tbl = (h, rows) =>
-  `<div class="card rise" style="overflow:auto"><table><tr>${L(h, (x) => `<th>${x}</th>`)}</tr>${L(rows, (r) => `<tr>${L(r, (c) => `<td>${c}</td>`)}</tr>`)}</table></div>`;
+  `<div class="card rise" style="overflow:auto"><table><tr>${L(h, (x) => `<th>${esc(x)}</th>`)}</tr>${L(rows, (r) => `<tr>${L(r, (c) => `<td>${typeof c === 'string' && c.startsWith('<span class="chip') ? c : esc(c)}</td>`)}</tr>`)}</table></div>`;
 const stat = (l, v, pre) =>
   `<div class="card"><span class="mut">${l}</span><div class="big" ${typeof v == 'number' ? `data-n="${v}" data-pre="${pre || ''}"` : ''}>${typeof v == 'number' ? (pre || '') + v.toLocaleString('en') : v}</div></div>`;
 const tstat = (n) => {
@@ -32,9 +33,9 @@ const tstat = (n) => {
 };
 const cur = () => U.cur || (U.cur = { tb: 0, it: [] });
 const qn = (id) => (cur().it.find((x) => x[0] == id) || [0, 0])[1];
-const pic = (m) => `<svg class="ph" viewBox="0 0 200 120"><use href="${appUrl('assets/icons.svg')}#ph"/></svg>` + (m.img ? `<img src="${appUrl(IMG_DIR + m.img)}" alt="${m.n}" onerror="this.remove()">` : '');
+const pic = (m) => `<svg class="ph" viewBox="0 0 200 120"><use href="${appUrl('assets/icons.svg')}#ph"/></svg>` + (m.img ? `<img src="${appUrl(IMG_DIR + m.img)}" alt="${esc(m.n)}" onerror="this.remove()">` : '');
 const dish = (m) =>
-  `<div class="card hov fl ${m.on ? '' : 'off'}"><div class="dish c-${m.c}">${pic(m)}</div><b style="display:block;margin:10px 0 4px">${m.n}</b><div class="row sp push"><b style="color:var(--ac)">${P(m.p)}</b>${m.on ? `<div class="qty"><button data-a="sub" data-v="${m.id}">−</button><b>${qn(m.id)}</b><button class="p" data-a="add" data-v="${m.id}">+</button></div>` : chip('Sold out', 'bad')}</div></div>`;
+  `<div class="card hov fl ${m.on ? '' : 'off'}"><div class="dish c-${esc(m.c)}">${pic(m)}</div><b style="display:block;margin:10px 0 4px">${esc(m.n)}</b><div class="row sp push"><b style="color:var(--ac)">${P(m.p)}</b>${m.on ? `<div class="qty"><button data-a="sub" data-v="${m.id}">−</button><b>${qn(m.id)}</b><button class="p" data-a="add" data-v="${m.id}">+</button></div>` : chip('Sold out', 'bad')}</div></div>`;
 const browse = () =>
   `<input class="rise" placeholder="Search the menu" oninput="$$('.menu>.card').forEach(c=>c.hidden=!c.textContent.toLowerCase().includes(this.value.toLowerCase()))">` +
   tabs(
@@ -60,7 +61,10 @@ const qr = (n) => {
   for (let y = 0; y < c; y++) for (let x = 0; x < c; x++) if (q.isDark(y, x)) r += `<rect x="${x + m}" y="${y + m}" width="1" height="1"/>`;
   return `<svg viewBox="0 0 ${c + 2 * m} ${c + 2 * m}" width="140" style="display:block;margin:0 auto 8px;background:#fff">${r}</svg>`;
 };
-const qrUrl = (n) => appUrl('customer/index.html?table=' + n);
+const qrUrl = (n) => {
+  const token = typeof TT !== 'undefined' ? TT[String(n)] || TT[n] : '';
+  return appUrl('customer/index.html?table=' + encodeURIComponent(n) + (token ? '&token=' + encodeURIComponent(token) : ''));
+};
 const empty = (e, t, d) =>
   `<div class="card rise" style="text-align:center;padding:48px"><div class="eic">${ico(e)}</div><b>${t}</b><p class="mut">${d}</p></div>`;
 

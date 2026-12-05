@@ -45,7 +45,7 @@ final class AuthController extends Controller
         if (!in_array($role, ['waiter', 'kitchen', 'cashier', 'owner', 'driver'], true)) {
             fail('Select a valid station.', 422);
         }
-        $pin = valid_pin($data['pin'] ?? null);
+        $pin = valid_pin($data['pin'] ?? null, $role);
         $ip = substr((string)($_SERVER['REMOTE_ADDR'] ?? 'unknown'), 0, 64);
 
         $model = new StaffModel($this->db);
@@ -57,7 +57,7 @@ final class AuthController extends Controller
             $model->recordAttempt($ip, $role);
             fail('Incorrect PIN.', 401);
         }
-        $model->clearAttempts($ip);
+        $model->clearAttempts($ip, $role);
 
         $sessionStaff = [
             'id' => (int)$staff['id'],

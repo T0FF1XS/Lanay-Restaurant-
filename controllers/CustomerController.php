@@ -6,24 +6,31 @@ namespace App\Controllers;
 use App\Models\CateringModel;
 use App\Models\CustomerModel;
 use App\Models\CustomerRequestModel;
+use App\Models\DiningTable;
 
 final class CustomerController extends Controller
 {
     public function call(): void
     {
-        (new CustomerModel($this->db))->callOrBill('call', $this->data());
+        $data = $this->data();
+        $this->enforcePublicTableAction('call', $data);
+        (new CustomerModel($this->db))->callOrBill('call', $data);
         respond(['ok' => true]);
     }
 
     public function bill(): void
     {
-        (new CustomerModel($this->db))->callOrBill('bill', $this->data());
+        $data = $this->data();
+        $this->enforcePublicTableAction('bill', $data);
+        (new CustomerModel($this->db))->callOrBill('bill', $data);
         respond(['ok' => true]);
     }
 
     public function feedback(): void
     {
-        (new CustomerModel($this->db))->feedback($this->data());
+        $data = $this->data();
+        $this->enforcePublicTableAction('feedback', $data);
+        (new CustomerModel($this->db))->feedback($data);
         respond(['ok' => true], 201);
     }
 
@@ -37,18 +44,23 @@ final class CustomerController extends Controller
         if (($data['mode'] ?? null) !== 'delivery') {
             fail('Choose Delivery to submit a delivery request.');
         }
+        if (!$staff) {
+            $this->rateLimit('delivery-request', 6, 600);
+        }
         $result = (new CustomerModel($this->db))->deliveryRequest($data);
         respond($result, $result['duplicate'] ? 200 : 201);
     }
 
     public function cateringInquiry(): void
     {
+        $this->rateLimit('catering-inquiry', 6, 600);
         $result = (new CateringModel($this->db))->inquire($this->data());
         respond($result, $result['duplicate'] ? 200 : 201);
     }
 
     public function requestData(): void
     {
+        $this->rateLimit('request-data', 30, 60);
         $data = $this->data();
         $requests = new CustomerRequestModel($this->db);
         respond([
@@ -59,6 +71,7 @@ final class CustomerController extends Controller
 
     public function requestReply(): void
     {
+        $this->rateLimit('request-reply', 10, 60);
         (new CustomerRequestModel($this->db))->customerReply($this->data());
         respond(['ok' => true], 201);
     }
@@ -68,5 +81,17 @@ final class CustomerController extends Controller
         $staff = require_role('owner');
         (new CustomerModel($this->db))->deliveryRequestStatus($this->data(), (int)$staff['id']);
         respond(['ok' => true]);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function enforcePublicTableAction(string $action, array $data): void
+    {
+        $table = filter_var($data['table'] ?? null, FILTER_VALIDATE_INT);
+        if (!$table) {
+            fail('Choose an active table.');
+        }
+        $this->rateLimit($action, 10, 60);
+        $this->rateLimit($action . '-table', 6, 60, (string)$table);
+        (new DiningTable($this->db))->verifyPublicAccess((int)$table, $data['tableToken'] ?? null);
     }
 }

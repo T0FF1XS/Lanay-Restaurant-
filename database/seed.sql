@@ -88,4 +88,4 @@ INSERT IGNORE INTO stock_items (name,unit,quantity,minimum_quantity) VALUES
 ('Ebi (shrimp)','g',0,0),('Chicken','kg',0,0);
 
 INSERT IGNORE INTO settings (setting_key,setting_value) VALUES
-('vat','1'),('sound','1'),('backup','1'),('qr','1');
+('vat','1'),('sound','1'),('backup','1'),('qr','1'),('delivery_fee','0');

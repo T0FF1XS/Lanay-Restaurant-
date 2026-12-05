@@ -17,7 +17,7 @@ const alerts = () =>
     .map((o) => `New order #${o.id} for table ${o.tb}`);
 const V = {
   'kitchen.tickets': () => {
-    const os = live().filter((o) => o.st != 'served'),
+    const os = live().filter((o) => !['served','pending'].includes(o.st)),
       f = U.f || 'all',
       v = os.filter((o) => f == 'all' || o.st == f),
       ct = (k) => os.filter((o) => o.st == k).length;
@@ -32,14 +32,14 @@ const V = {
         ['ready', 'Ready (' + ct('ready') + ')'],
       ]) +
       (v.length
-        ? `<div class="grid stag" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${L(v, (o) => `<div class="card tint col"><div class="row sp"><b>Order #${o.id}</b>${chip(nm[o.st], cl[o.st])}</div><div class="mut">Table ${o.tb}, ${ago(o.t)} ago</div><div class="body">${L(o.it, ([i, q, n]) => `<div>${q}× ${M(i).n}${n ? `<div class="mut">${n}</div>` : ''}</div>`)}</div><div class="act">${nx[o.st] ? `<button class="btn" data-a="st" data-v="${o.id}:${nx[o.st][1]}">${nx[o.st][0]}</button>` : '<span class="mut">Waiting for the waiter</span>'}</div></div>`)}</div>`
+        ? `<div class="grid stag" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${L(v, (o) => `<div class="card tint col"><div class="row sp"><b>Order #${o.id}</b>${chip(nm[o.st], cl[o.st])}</div><div class="mut">Table ${o.tb}, ${ago(o.t)} ago</div><div class="body">${L(o.it, ([i, q, n, snapshot]) => `<div>${q}x ${esc(snapshot?.n || M(i)?.n || 'Item')}${n ? `<div class="mut">${esc(n)}</div>` : ''}</div>`)}</div><div class="act row">${nx[o.st] ? `<button class="btn" data-a="st" data-v="${o.id}:${nx[o.st][1]}">${nx[o.st][0]}</button>` : '<span class="mut">Waiting for the waiter</span>'}<button class="btn g" data-a="ticket" data-v="${o.id}">Print</button></div></div>`)}</div>`
         : empty('chef-hat', 'No open orders', 'New orders show up here.'))
     );
   },
   'kitchen.status': () =>
-    `<p class="mut rise">Switch a dish off and nobody can order it.</p><div class="grid stag">${L(MENU, (m) => `<div class="card ${m.on ? '' : 'off'}"><div class="dish c-${m.c}">${pic(m)}</div><div class="row sp" style="margin-top:10px"><b>${m.n}</b><button class="sw ${m.on ? 'on' : ''}" data-a="tog" data-v="${m.id}"></button></div></div>`)}</div>`,
+    `<p class="mut rise">Switch a dish off and nobody can order it.</p><div class="grid stag">${L(MENU, (m) => `<div class="card ${m.on ? '' : 'off'}"><div class="dish c-${esc(m.c)}">${pic(m)}</div><div class="row sp" style="margin-top:10px"><b>${esc(m.n)}</b><button class="sw ${m.on ? 'on' : ''}" data-a="tog" data-v="${m.id}"></button></div></div>`)}</div>`,
   'kitchen.waste': () =>
-    `<div class="two">${T.waste.length ? tbl(['Time', 'Item', 'Amount', 'Reason'], T.waste) : empty('recycle', 'Nothing logged yet', 'Log spills, expired items and wrong orders.')}<div class="card col rise" style="align-self:start"><h3>Log waste</h3><select id="wi">${L([...T.stock.map((s) => s[0]), ...MENU.map((m) => m.n)], (x) => `<option>${x}</option>`)}</select><input id="wa" placeholder="Amount, e.g. 100 g"><select id="wr"><option>Expired</option><option>Spilled</option><option>Wrong order</option></select><button class="btn" data-a="waste">Save</button></div></div>`,
+    `<div class="two">${T.waste.length ? tbl(['Time', 'Item', 'Amount', 'Reason'], T.waste) : empty('recycle', 'Nothing logged yet', 'Log spills, expired items and wrong orders.')}<div class="card col rise" style="align-self:start"><h3>Log waste</h3><select id="wi">${L([...T.stock.map((s) => s[0]), ...MENU.map((m) => m.n)], (x) => `<option>${esc(x)}</option>`)}</select><input id="wa" placeholder="Amount, e.g. 100 g"><select id="wr"><option>Expired</option><option>Spilled</option><option>Wrong order</option></select><button class="btn" data-a="waste">Save</button></div></div>`,
 };
 const A = {
   ...A_COMMON,
@@ -67,6 +67,15 @@ const A = {
     } catch (error) {
       toast(error.message);
     }
+  },
+  ticket: (id) => {
+    const o = S.orders.find((x) => x.id == +id);
+    if (!o) return toast('Order not found');
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Ticket #${o.id}</title><style>body{font-family:monospace;padding:16px;max-width:320px}h2{margin:0 0 8px}hr{border:none;border-top:1px dashed #999;margin:8px 0}.row{display:flex;justify-content:space-between;gap:8px}.mut{color:#555;font-size:12px}</style></head><body><h2>Lanay Kitchen Ticket</h2><div class="mut">Order #${o.id} &middot; Table ${o.tb}</div><div class="mut">${new Date(o.t).toLocaleString()}</div><hr>${o.it.map(([i,q,n,snapshot]) => `<div class="row"><span>${q} x ${esc(snapshot?.n || M(i)?.n || 'Item')}</span></div>${n ? `<div class="mut">Note: ${esc(n)}</div>` : ''}`).join('')}<hr><div class="mut">Status: ${esc(o.st)}</div><script>window.print()<\/script></body></html>`;
+    const w = window.open('', '_blank', 'width=420,height=600');
+    if (!w) return toast('Allow popups to print tickets');
+    w.document.write(html);
+    w.document.close();
   },
   waste: async () => {
     if (!$('#wa').value) return toast('Enter an amount');

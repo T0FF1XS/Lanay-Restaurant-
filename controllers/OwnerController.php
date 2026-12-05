@@ -43,7 +43,7 @@ final class OwnerController extends Controller
         ) {
             fail('Use a valid email, role and password of at least 12 characters.');
         }
-        $pin = valid_pin($data['pin'] ?? null);
+        $pin = valid_pin($data['pin'] ?? null, $role);
 
         $model = new StaffModel($this->db);
         if ($model->emailExists($email)) {
@@ -62,7 +62,6 @@ final class OwnerController extends Controller
         $staff = require_role('owner');
         $data = $this->data();
         $email = filter_var($data['email'] ?? null, FILTER_VALIDATE_EMAIL);
-        $pin = valid_pin($data['pin'] ?? null);
         if (!$email) {
             fail('Enter the staff email address.', 422);
         }
@@ -72,6 +71,7 @@ final class OwnerController extends Controller
         if (!$target) {
             fail('No active staff account uses that email address.', 404);
         }
+        $pin = valid_pin($data['pin'] ?? null, $target['role']);
         if ($model->pinInUse($target['role'], $pin, (int)$target['id'])) {
             fail('That PIN is already used by another ' . $target['role'] . ' account.', 409);
         }

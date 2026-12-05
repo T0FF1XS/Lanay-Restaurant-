@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS menu_items (
 CREATE TABLE IF NOT EXISTS dining_tables (
   id INT UNSIGNED NOT NULL PRIMARY KEY,
   seats INT UNSIGNED NOT NULL,
+  access_token VARCHAR(64) NULL,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
+  UNIQUE KEY uq_dining_table_token (access_token),
   CONSTRAINT chk_table_seats CHECK (seats > 0)
 );
 
@@ -45,7 +47,7 @@ CREATE TABLE IF NOT EXISTS staff (
 CREATE TABLE IF NOT EXISTS orders (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   table_id INT UNSIGNED NOT NULL,
-  status ENUM('new','preparing','ready','served','paid','cancelled','refunded') NOT NULL DEFAULT 'new',
+  status ENUM('pending','new','preparing','ready','served','paid','cancelled','refunded') NOT NULL DEFAULT 'new',
   idempotency_key VARCHAR(100) NOT NULL UNIQUE,
   created_by BIGINT UNSIGNED NULL,
   subtotal DECIMAL(10,2) NOT NULL,
@@ -142,6 +144,7 @@ CREATE TABLE IF NOT EXISTS payments (
   tendered DECIMAL(10,2) NOT NULL,
   change_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
   reference_payment_id BIGINT UNSIGNED NULL,
+  provider_reference VARCHAR(120) NULL,
   staff_id BIGINT UNSIGNED NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_order_payment_kind (order_id, kind),
@@ -267,6 +270,21 @@ CREATE TABLE IF NOT EXISTS activity_log (
   action VARCHAR(500) NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_activity_staff FOREIGN KEY (staff_id) REFERENCES staff(id)
+);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  ip VARCHAR(64) NOT NULL,
+  role VARCHAR(20) NOT NULL,
+  attempted_at INT UNSIGNED NOT NULL,
+  KEY idx_login_attempts_ip (ip, attempted_at),
+  KEY idx_login_attempts_role (role, attempted_at)
+);
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  limit_key VARCHAR(191) NOT NULL PRIMARY KEY,
+  hits INT UNSIGNED NOT NULL DEFAULT 0,
+  window_start INT UNSIGNED NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS settings (

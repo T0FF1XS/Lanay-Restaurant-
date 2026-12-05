@@ -3,6 +3,7 @@ const CATS = ['Unlimited', 'Ramen', 'Korean', 'Maki', 'Sushi', 'Platters', 'Meal
 const MENU = [];
 const TB = [];
 const SEATS = [];
+const TT = {};
 const S = { n: 0, bill: [], calls: [], set: { vat: 1, sound: 1, backup: 1, qr: 1 }, orders: [], fb: [] };
 const T = { sales: 0, cash: 0, waste: [], stock: [], staff: [], log: [], disc: [] };
 const APP_BASE = new URL('../../', document.currentScript.src);
@@ -16,6 +17,7 @@ const API = {
   csrf: '',
   staff: null,
   table: +new URLSearchParams(location.search).get('table') || 0,
+  token: new URLSearchParams(location.search).get('token') || '',
   async request(action, data, method) {
     const publicPage = PUBLIC_PAGE;
     const options = { method: method || (data ? 'POST' : 'GET'), credentials: 'same-origin', headers: {} };
@@ -25,7 +27,7 @@ const API = {
     }
     if (this.csrf && options.method !== 'GET') options.headers['X-CSRF-Token'] = this.csrf;
     const publicParam = publicPage && [
-      'order', 'call', 'bill', 'feedback', 'customer-delivery', 'catering-inquiry',
+      'order', 'cancel-order', 'call', 'bill', 'feedback', 'customer-delivery', 'catering-inquiry',
       'customer-request-data', 'customer-request-reply',
     ].includes(action) ? '&public=1' : '';
     const response = await fetch(API_ENDPOINT + '?action=' + encodeURIComponent(action) + publicParam, options);
@@ -50,15 +52,19 @@ const API = {
     return this.staff ? this.load() : null;
   },
   async load() {
-    const suffix = !this.staff && this.table ? '&table=' + encodeURIComponent(this.table) : '';
-    const publicMode = PUBLIC_PAGE ? '&public=1' : '';
-    const response = await fetch(API_ENDPOINT + '?action=bootstrap' + suffix + publicMode, { credentials: 'same-origin', cache: 'no-store' });
+    const params = new URLSearchParams({ action: 'bootstrap' });
+    if (!this.staff && this.table) params.set('table', String(this.table));
+    if (!this.staff && this.table && this.token) params.set('token', this.token);
+    if (PUBLIC_PAGE) params.set('public', '1');
+    const response = await fetch(API_ENDPOINT + '?' + params.toString(), { credentials: 'same-origin', cache: 'no-store' });
     const state = await response.json();
     if (!response.ok) throw new Error(state.error || 'Could not load restaurant data.');
     MENU.splice(0, MENU.length, ...(state.MENU || []));
     CATS.splice(0, CATS.length, ...(state.CATS || CATS));
     TB.splice(0, TB.length, ...(state.TB || []));
     SEATS.splice(0, SEATS.length, ...(state.SEATS || []));
+    Object.keys(TT).forEach((key) => delete TT[key]);
+    if (state.TT && typeof state.TT === 'object') Object.assign(TT, state.TT);
     Object.assign(S, state.S || {});
     if (state.T) Object.assign(T, state.T);
     return state;

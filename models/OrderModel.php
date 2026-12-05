@@ -69,10 +69,11 @@ final class OrderModel extends Model
             }
             $subtotal = round($subtotal, 2);
 
+            $status = $staff ? 'new' : 'pending';
             $create = $db->prepare(
-                'INSERT INTO orders (table_id, idempotency_key, created_by, subtotal) VALUES (?, ?, ?, ?)'
+                'INSERT INTO orders (table_id, idempotency_key, created_by, subtotal, status) VALUES (?, ?, ?, ?, ?)'
             );
-            $create->execute([(int)$table, $key, $staff['id'] ?? null, $subtotal]);
+            $create->execute([(int)$table, $key, $staff['id'] ?? null, $subtotal, $status]);
             $orderId = (int)$db->lastInsertId();
 
             $addItem = $db->prepare(
@@ -137,6 +138,55 @@ final class OrderModel extends Model
     }
 
     /** @param array<string, mixed> $data */
+    public function cancelPublic(int $tableId, int $orderId): void
+    {
+        $db = $this->db;
+        $db->beginTransaction();
+        try {
+            $orderSql = 'SELECT id, status FROM orders WHERE id = ? AND table_id = ?';
+            if ($this->driver() === 'mysql') {
+                $orderSql .= ' FOR UPDATE';
+            }
+            $stmt = $db->prepare($orderSql);
+            $stmt->execute([$orderId, $tableId]);
+            $order = $stmt->fetch();
+            if (!$order) {
+                fail('Order not found for this table.', 404);
+            }
+            if (!in_array($order['status'], ['new', 'pending'], true)) {
+                fail('Only orders that have not started preparing can be cancelled.', 409);
+            }
+
+            $deductions = $db->prepare(
+                "SELECT stock_item_id, -SUM(quantity_change) AS quantity
+                 FROM stock_movements WHERE reason = 'order_deduction' AND reference = ?
+                 GROUP BY stock_item_id"
+            );
+            $deductions->execute(['Order #' . $orderId]);
+            $restore = $db->prepare('UPDATE stock_items SET quantity = quantity + ? WHERE id = ?');
+            $movement = $db->prepare(
+                "INSERT INTO stock_movements (stock_item_id,quantity_change,reason,reference,staff_id)
+                 VALUES (?,?,'adjustment',?,NULL)"
+            );
+            foreach ($deductions->fetchAll() as $row) {
+                $restore->execute([$row['quantity'], $row['stock_item_id']]);
+                $movement->execute([$row['stock_item_id'], $row['quantity'], 'Customer cancelled order #' . $orderId]);
+            }
+
+            $cancel = $db->prepare("UPDATE orders SET status = 'cancelled' WHERE id = ? AND status IN ('new','pending')");
+            $cancel->execute([$orderId]);
+            if ($cancel->rowCount() !== 1) {
+                fail('The order changed; refresh and try again.', 409);
+            }
+            $db->commit();
+        } catch (\Throwable $error) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $error;
+        }
+    }
+
     public function updateStatus(array $data, array $staff): void
     {
         $id = filter_var($data['orderId'] ?? null, FILTER_VALIDATE_INT);
@@ -146,7 +196,8 @@ final class OrderModel extends Model
         }
         $allowed = [
             'kitchen' => ['new' => 'preparing', 'preparing' => 'ready'],
-            'waiter' => ['ready' => 'served'],
+            'waiter' => ['pending' => 'new', 'ready' => 'served'],
+            'owner' => ['pending' => 'new', 'ready' => 'served'],
         ];
         $currentStates = $allowed[$staff['role']] ?? [];
         $stmt = $this->db->prepare('SELECT status FROM orders WHERE id = ?');

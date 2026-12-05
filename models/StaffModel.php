@@ -27,12 +27,12 @@ final class StaffModel extends Model
         $since = time() - 900;
         $this->db->prepare('DELETE FROM login_attempts WHERE attempted_at < ?')->execute([$since]);
 
-        $perIp = $this->db->prepare('SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND attempted_at >= ?');
-        $perIp->execute([$ip, $since]);
-        $perRole = $this->db->prepare('SELECT COUNT(*) FROM login_attempts WHERE role = ? AND attempted_at >= ?');
-        $perRole->execute([$role, $since]);
+        $stmt = $this->db->prepare(
+            'SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND role = ? AND attempted_at >= ?'
+        );
+        $stmt->execute([$ip, $role, $since]);
 
-        return (int)$perIp->fetchColumn() >= 5 || (int)$perRole->fetchColumn() >= 30;
+        return (int)$stmt->fetchColumn() >= 10;
     }
 
     public function recordAttempt(string $ip, string $role): void
@@ -41,9 +41,9 @@ final class StaffModel extends Model
             ->execute([$ip, $role, time()]);
     }
 
-    public function clearAttempts(string $ip): void
+    public function clearAttempts(string $ip, string $role): void
     {
-        $this->db->prepare('DELETE FROM login_attempts WHERE ip = ?')->execute([$ip]);
+        $this->db->prepare('DELETE FROM login_attempts WHERE ip = ? AND role = ?')->execute([$ip, $role]);
     }
 
     public function findByEmail(string $email): array|false

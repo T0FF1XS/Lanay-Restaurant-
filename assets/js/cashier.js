@@ -11,23 +11,32 @@ const R = {
   },
 };
 const alerts = () => S.bill.map((t) => `Table ${t} asked for the bill`);
+const discCalc = (sub, type, eligibleRaw) => {
+  const eligible = Math.min(Math.max(+eligibleRaw || 0, 0), sub);
+  if (type === 'None' || eligible <= 0) return { eligible: 0, vatExemptSale: 0, discount: 0, due: sub };
+  const vatExemptSale = +(eligible / 1.12).toFixed(2);
+  const seniorDiscount = +(vatExemptSale * 0.20).toFixed(2);
+  const discount = +(eligible - (vatExemptSale - seniorDiscount)).toFixed(2);
+  return { eligible, vatExemptSale, discount, due: +(sub - discount).toFixed(2) };
+};
 const bill = (o) => {
   const d = U.d || 'None',
     sub = sum(o),
-    due = sub * (d == 'None' ? 1 : 0.8),
+    calc = discCalc(sub, d, U.eligible ?? sub),
+    due = calc.due,
     m = U.m || 'Cash';
-  return `<div class="card col rise" style="align-self:start"><h3>Bill, Table ${o.tb}</h3>${L(o.it, ([i, q]) => `<div class="row sp"><span>${q}× ${M(i).n}</span><span>${P(M(i).p * q)}</span></div>`)}<div class="row sp"><span class="mut">Subtotal</span><span>${P(sub)}</span></div>${tabs(
+  return `<div class="card col rise" style="align-self:start"><h3>Bill, Table ${o.tb}</h3>${L(o.it, ([i, q]) => `<div class="row sp"><span>${q}x ${esc(M(i)?.n || 'Item')}</span><span>${P((M(i)?.p || 0) * q)}</span></div>`)}<div class="row sp"><span class="mut">Subtotal</span><span>${P(sub)}</span></div>${tabs(
     'disc',
     d,
     ['None', 'Senior', 'PWD'].map((x) => [x, x])
-  )}${d != 'None' ? `<input placeholder="Name on ID" value="${U.nm || ''}" oninput="U.nm=this.value"><input placeholder="ID number" value="${U.id || ''}" oninput="U.id=this.value"><div class="row sp"><span class="mut">${d} discount, 20%</span><span>−${P(sub - due)}</span></div>` : ''}<div class="row sp"><b>Total due</b><b class="big" style="font-size:22px">${P(due)}</b></div>${tabs(
+  )}${d != 'None' ? `<input placeholder="Name on ID" value="${esc(U.nm || '')}" oninput="U.nm=this.value"><input placeholder="ID number" value="${esc(U.id || '')}" oninput="U.id=this.value"><label class="mut">Senior/PWD eligible amount (their share)</label><input type="number" min="0" step="0.01" max="${sub}" value="${U.eligible ?? sub}" oninput="U.eligible=+this.value;render()"><div class="row sp"><span class="mut">VAT-exempt sale</span><span>${P(calc.vatExemptSale)}</span></div><div class="row sp"><span class="mut">${d} discount (20%) + VAT exemption</span><span>-${P(calc.discount)}</span></div><p class="mut" style="font-size:12px">Discount applies to the senior/PWD person's own food/drink only. Confirm with your accountant/BIR rules.</p>` : ''}<div class="row sp"><b>Total due</b><b class="big" style="font-size:22px">${P(due)}</b></div>${tabs(
     'meth',
     m,
     ['Cash', 'GCash', 'Card'].map((x) => [x, x])
-  )}${m == 'Cash' ? `<input type="number" placeholder="Cash received" value="${U.r || ''}" oninput="U.r=+this.value;$('#chg').textContent=P(Math.max(0,this.value-${due}))"><div class="row">${L([500, 1000, 2000], (n) => `<button class="pill" data-a="quick" data-v="${n}">${n}</button>`)}</div><div class="row sp"><span class="mut">Change due</span><b id="chg">${P(Math.max(0, (U.r || 0) - due))}</b></div>` : ''}<button class="btn w" data-a="pay">Process payment</button></div>`;
+  )}${m == 'Cash' ? `<input type="number" placeholder="Cash received" value="${U.r || ''}" oninput="U.r=+this.value;$('#chg').textContent=P(Math.max(0,this.value-${due}))"><div class="row">${L([500, 1000, 2000], (n) => `<button class="pill" data-a="quick" data-v="${n}">${n}</button>`)}</div><div class="row sp"><span class="mut">Change due</span><b id="chg">${P(Math.max(0, (U.r || 0) - due))}</b></div>` : `<input placeholder="${m} reference / transaction no." value="${esc(U.ref || '')}" oninput="U.ref=this.value"><p class="mut" style="font-size:12px">Record the actual ${esc(m)} reference after confirming payment. This system does not process ${esc(m)} payments automatically.</p>`}<button class="btn w" data-a="pay">Process payment</button></div>`;
 };
-const receipt = (o, due, m, change) =>
-  `<div class="col" style="text-align:center"><img class="brand" style="width:96px;height:96px" src="${LOGO}" alt="Lanay Restaurant"><div class="mut">Receipt #${o.id}, Table ${o.tb}</div><div class="col" style="text-align:left">${L(o.it, ([i, q, , snapshot]) => `<div class="row sp"><span>${q}× ${snapshot?.n || M(i)?.n || 'Menu item'}</span><span>${P((snapshot?.p ?? M(i)?.p ?? 0) * q)}</span></div>`)}</div><div class="row sp"><b>Total</b><b>${P(due)}</b></div><div class="row sp"><span>${m}</span><span>${m == 'Cash' ? 'Change ' + P(change) : 'Paid'}</span></div><p class="mut">Thank you for dining with us!</p><button class="btn w" onclick="print()">Print receipt</button><button class="btn g w" onclick="shut()">Done</button></div>`;
+const receipt = (o, result, m) =>
+  `<div class="col" style="text-align:center"><img class="brand" style="width:96px;height:96px" src="${LOGO}" alt="Lanay Restaurant"><div class="mut">${esc(result.receiptNo || ('Order #' + o.id))}, Table ${o.tb}</div><div class="mut">${new Date().toLocaleString()}</div><div class="col" style="text-align:left">${L(o.it, ([i, q, , snapshot]) => `<div class="row sp"><span>${q}x ${esc(snapshot?.n || M(i)?.n || 'Menu item')}</span><span>${P((snapshot?.p ?? M(i)?.p ?? 0) * q)}</span></div>`)}</div><div class="row sp"><span class="mut">Subtotal</span><span>${P(result.subtotal ?? sum(o))}</span></div>${result.discount > 0 ? `<div class="row sp"><span class="mut">Discount (incl. VAT exemption)</span><span>-${P(result.discount)}</span></div>` : ''}<div class="row sp"><b>Total</b><b>${P(result.due)}</b></div><div class="row sp"><span>${esc(m)}</span><span>${m == 'Cash' ? 'Change ' + P(result.change) : 'Paid'}</span></div>${result.providerReference ? `<div class="row sp"><span class="mut">Ref</span><span>${esc(result.providerReference)}</span></div>` : ''}<p class="mut">Not an official BIR receipt. Thank you for dining with us!</p><button class="btn w" onclick="print()">Print receipt</button><button class="btn g w" onclick="shut()">Done</button></div>`;
 const orderRow = (o, refunds) =>
   refunds
     ? `<div class="card row sp"><div><b>#${o.id}, Table ${o.tb}</b><div class="mut">${lines(o)}</div><b>${P(sum(o))}</b></div>${o.st == 'paid' ? `<button class="btn g" data-a="refund" data-v="${o.id}">Refund</button>` : chip('Refunded', 'bad')}</div>`
@@ -62,11 +71,15 @@ const A = {
     render();
   },
   sel: (id) => {
-    Object.assign(U, { pay: +id, d: 'None', m: 'Cash', r: 0, nm: '', id: '' });
+    Object.assign(U, { pay: +id, d: 'None', m: 'Cash', r: 0, nm: '', id: '', eligible: undefined, ref: '' });
     render();
   },
   disc: (v) => {
     U.d = v;
+    if (v !== 'None') {
+      const o = S.orders.find((o) => o.id == U.pay);
+      if (o && U.eligible === undefined) U.eligible = sum(o);
+    }
     render();
   },
   meth: (v) => {
@@ -81,9 +94,11 @@ const A = {
     const o = S.orders.find((o) => o.id == U.pay),
       d = U.d,
       m = U.m,
-      due = sum(o) * (d == 'None' ? 1 : 0.8);
+      calc = discCalc(sum(o), d, U.eligible ?? sum(o));
     if (d != 'None' && !(U.nm && U.id)) return toast('Enter the name and ID number');
-    if (m == 'Cash' && (U.r || 0) < due) return toast('Cash received is less than the total');
+    if (d != 'None' && (!(calc.eligible > 0))) return toast('Enter the senior/PWD eligible amount');
+    if (m == 'Cash' && (U.r || 0) < calc.due) return toast('Cash received is less than the total');
+    if (m != 'Cash' && !(U.ref || '').trim()) return toast('Enter the ' + m + ' reference number');
     try {
       const result = await API.action('payment', {
         orderId: o.id,
@@ -91,10 +106,12 @@ const A = {
         discountType: d.toLowerCase(),
         customerName: U.nm || '',
         idNumber: U.id || '',
-        tendered: m == 'Cash' ? U.r || 0 : due,
+        eligibleAmount: d == 'None' ? 0 : calc.eligible,
+        tendered: m == 'Cash' ? U.r || 0 : calc.due,
+        providerReference: m == 'Cash' ? '' : (U.ref || '').trim(),
       });
       await API.load();
-      modal(receipt(o, result.due, m, result.change));
+      modal(receipt(o, result, m));
       U.pay = 0;
       render();
     } catch (error) {

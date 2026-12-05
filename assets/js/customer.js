@@ -15,7 +15,7 @@ const TAB = [
   ['delivery', 'Delivery', 'bike'],
   ['catering', 'Catering', 'party-popper'],
 ];
-const ST = { new: ['Sent', 'warn'], preparing: ['Preparing', 'info'], ready: ['Ready', 'ok'], served: ['Served', 'ok'] };
+const ST = { pending: ['Waiting for confirmation', 'warn'], new: ['Sent to kitchen', 'warn'], preparing: ['Preparing', 'info'], ready: ['Ready', 'ok'], served: ['Served', 'ok'] };
 const REQUEST_STORAGE = { delivery: 'lanay.customer.delivery-requests', catering: 'lanay.customer.catering-requests' };
 const requestKeys = (type) => {
   const raw = localStorage.getItem(REQUEST_STORAGE[type]);
@@ -64,7 +64,7 @@ const selectedCateringItems = () => U.cateringItems || [];
 const landing = () =>
   `<div class="land"><div class="login in"><div class="lg rise"><img class="brand" src="${LOGO}" alt="Lanay Restaurant"><i class="ring"></i><i class="ring r2"></i></div><p class="mut rise">Welcome to</p><div class="script big rise">Lanay Restaurant</div><div class="rise">${chip('Table ' + U.tb, 'tb-chip')}</div><h2 class="rise">Ready to order?</h2><p class="mut rise">Browse the menu, tap what you like, and we will bring it fresh to your table.</p><button class="btn go ping rise" data-a="start">${ico('utensils')} View the menu</button></div></div>`;
 
-const mine = () => U.mode == 'dine_in' ? S.orders.filter((o) => o.tb == U.tb && o.st != 'paid') : [];
+const mine = () => U.mode == 'dine_in' ? S.orders.filter((o) => o.tb == U.tb && !['paid','cancelled','refunded'].includes(o.st)) : [];
 const qn = (id) => (U.cart.find((x) => x[0] == id) || [0, 0])[1];
 
 const ctl = (m) =>
@@ -75,7 +75,7 @@ const ctl = (m) =>
       : `<button class="add" data-a="add" data-v="${m.id}">+ Add</button>`;
 
 const dish = (m, tag) =>
-  `<div class="card dish-row ${m.on ? '' : 'off'}"><div class="dish c-${m.c}">${pic(m)}${m.t && tag ? `<span class="tag">${ico('flame')}</span>` : ''}</div><div class="info-col"><b class="nm">${m.n}</b>${tag ? `<small class="mut cn">${m.c}</small>` : ''}${m.d ? `<small class="mut ds ${m.d.length > 70 ? 'more' : ''}" data-a="more">${m.d}</small>` : ''}<div class="row sp push"><b class="pr">${P(m.p).replace('.00', '')}</b>${ctl(m)}</div></div></div>`;
+  `<div class="card dish-row ${m.on ? '' : 'off'}"><div class="dish c-${esc(m.c)}">${pic(m)}${m.t && tag ? `<span class="tag">${ico('flame')}</span>` : ''}</div><div class="info-col"><b class="nm">${esc(m.n)}</b>${tag ? `<small class="mut cn">${esc(m.c)}</small>` : ''}${m.d ? `<small class="mut ds ${m.d.length > 70 ? 'more' : ''}" data-a="more">${esc(m.d)}</small>` : ''}<div class="row sp push"><b class="pr">${P(m.p).replace('.00', '')}</b>${ctl(m)}</div></div></div>`;
 
 const sec = (t) => `<h3 class="sec">${t}</h3>`;
 
@@ -85,10 +85,10 @@ const list = () => {
   const q = U.q.trim().toLowerCase();
   if (q) {
     const r = MENU.filter((m) => (m.n + ' ' + (m.d || '') + ' ' + m.c).toLowerCase().includes(q));
-    return r.length ? sec(r.length + (r.length == 1 ? ' result' : ' results')) + L(r, (m) => dish(m, 1)) : `<div class="empty-note">Nothing matches "${q.replace(/</g, '&lt;')}"</div>`;
+    return r.length ? sec(r.length + (r.length == 1 ? ' result' : ' results')) + L(r, (m) => dish(m, 1)) : `<div class="empty-note">Nothing matches "${esc(q)}"</div>`;
   }
   if (U.cat == 'Must try') return L(MENU.filter((m) => m.t), (m) => dish(m, 1));
-  if (U.cat == 'All') return L(CATS, (c) => sec(c) + L(MENU.filter((m) => m.c == c), (m) => dish(m)));
+  if (U.cat == 'All') return L(CATS, (c) => sec(esc(c)) + L(MENU.filter((m) => m.c == c), (m) => dish(m)));
   return L(MENU.filter((m) => m.c == U.cat), (m) => dish(m));
 };
 
@@ -142,9 +142,9 @@ const V = {
       k = ['new', 'preparing', 'ready', 'served'];
     return (
       (U.cart.length
-        ? `<div class="card col rise"><h3>Your order${U.tb ? ` · Dine in, Table ${U.tb}` : ''}</h3>${L(U.cart, ([i, q]) => `<div class="row sp"><span>${ico(M(i).e)} ${M(i).n}</span><div class="qty"><button data-a="sub" data-v="${i}">−</button><b>${q}</b><button class="p" data-a="add" data-v="${i}">+</button></div></div>`)}<div class="row sp"><b>Total</b><b class="big" style="font-size:22px">${P(sum(U.cart))}</b></div>${U.tb ? `<button class="btn w" data-a="place">${ico('chef-hat')} Place dine-in order · Table ${U.tb}</button>` : `<p class="mut">Ordering from your phone needs a table QR code. Scan the code on your table to place this order.</p>`}</div>`
+        ? `<div class="card col rise"><h3>Your order${U.tb ? ` · Dine in, Table ${U.tb}` : ''}</h3>${L(U.cart, ([i, q]) => `<div class="row sp"><span>${ico(M(i).e)} ${esc(M(i).n)}</span><div class="qty"><button data-a="sub" data-v="${i}">−</button><b>${q}</b><button class="p" data-a="add" data-v="${i}">+</button></div></div>`)}<div class="row sp"><b>Total</b><b class="big" style="font-size:22px">${P(sum(U.cart))}</b></div>${U.tb ? `<button class="btn w" data-a="place">${ico('chef-hat')} Place dine-in order · Table ${U.tb}</button>` : `<p class="mut">Ordering from your phone needs a table QR code. Scan the code on your table to place this order.</p>`}</div>`
         : !os.length ? `<div class="card rise" style="text-align:center;padding:32px"><div class="eic">${ico('shopping-basket')}</div><b>Nothing in your order yet</b><p class="mut">Pick dishes from the menu to get started.</p><button class="btn" data-a="go" data-v="menu">Open the menu</button></div>` : '') +
-      L(os, (o) => `<div class="card tint col rise"><div class="row sp"><b>Order #${o.id}</b>${chip(ST[o.st][0], ST[o.st][1])}</div><div class="row">${L(['Sent', 'Preparing', 'Ready', 'Served'], (x, i) => `<div class="step ${i <= k.indexOf(o.st) ? 'on' : ''}"><i>${ico(STI[i])}</i>${x}</div>`)}</div><div class="mut">${o.it.map(([i, q]) => q + '× ' + M(i).n).join(', ')}</div><b>${P(sum(o.it))}</b></div>`) +
+      L(os, (o) => `<div class="card tint col rise"><div class="row sp"><b>Order #${o.id}</b><div class="row" style="gap:8px">${chip(ST[o.st][0], ST[o.st][1])}${o.st == 'new' ? `<button class="btn g" data-a="cancelOrder" data-v="${o.id}">Cancel</button>` : ''}</div></div><div class="row">${L(['Sent', 'Preparing', 'Ready', 'Served'], (x, i) => `<div class="step ${i <= k.indexOf(o.st) ? 'on' : ''}"><i>${ico(STI[i])}</i>${x}</div>`)}</div><div class="mut">${o.it.map(([i, q]) => q + 'x ' + esc(M(i).n)).join(', ')}</div><b>${P(sum(o.it))}</b></div>`) +
       (os.length ? `<div class="row sp rise order-total"><b>Table total</b><b class="big" style="font-size:22px">${P(os.reduce((a, o) => a + sum(o.it), 0))}</b></div>` : '') +
       (S.set.vat ? `<p class="mut">Prices include VAT.</p>` : '')
     );
@@ -243,6 +243,7 @@ const A = {
       await API.action('order', {
         mode: 'dine_in',
         table: U.tb,
+        tableToken: API.token,
         items: U.cart.map(([id, quantity]) => ({ id, quantity })),
         idempotencyKey: U.orderKey || (U.orderKey = API.idempotencyKey()),
       });
@@ -255,9 +256,20 @@ const A = {
       toast(error.message);
     }
   },
+  cancelOrder: async (id) => {
+    if (!confirm('Cancel this order? This only works before the kitchen starts preparing it.')) return;
+    try {
+      await API.action('cancel-order', { table: U.tb, tableToken: API.token, orderId: +id });
+      await API.load();
+      toast('Order cancelled');
+      render();
+    } catch (error) {
+      toast(error.message);
+    }
+  },
   call: async () => {
     try {
-      await API.action('call', { table: U.tb });
+      await API.action('call', { table: U.tb, tableToken: API.token });
       await API.load();
       toast('A waiter is on the way');
       render();
@@ -268,7 +280,7 @@ const A = {
   bill: async () => {
     if (!mine().length) return toast('You have not ordered yet');
     try {
-      await API.action('bill', { table: U.tb });
+      await API.action('bill', { table: U.tb, tableToken: API.token });
       await API.load();
       toast('We will bring your bill');
       render();
@@ -282,6 +294,7 @@ const A = {
     try {
       await API.action('feedback', {
         table: U.tb,
+        tableToken: API.token,
         name: $('#fn').value.trim() || 'Guest',
         rating: U.rate,
         comment: $('#ft').value.trim(),

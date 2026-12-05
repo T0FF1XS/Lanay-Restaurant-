@@ -26,6 +26,7 @@ final class Router
         'GET bootstrap' => [BootstrapController::class, 'bootstrap', true],
 
         'POST order' => [OrderController::class, 'order', true],
+        'POST cancel-order' => [OrderController::class, 'cancelPublic', true],
         'POST status' => [OrderController::class, 'status', false],
         'POST move' => [OrderController::class, 'move', false],
         'POST close-calls' => [OrderController::class, 'closeCalls', false],

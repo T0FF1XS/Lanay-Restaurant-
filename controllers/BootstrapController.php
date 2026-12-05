@@ -5,6 +5,7 @@ namespace App\Controllers;
 
 use App\Core\Request;
 use App\Models\BootstrapModel;
+use App\Models\DiningTable;
 
 final class BootstrapController extends Controller
 {
@@ -17,8 +18,11 @@ final class BootstrapController extends Controller
         }
 
         $tableId = (int)Request::query('table', 0);
-        if (!$staff && $tableId && !table_exists($this->db, $tableId)) {
-            fail('This table is not configured.', 404);
+        if ($publicMode) {
+            $this->rateLimit('bootstrap', 60, 60);
+        }
+        if (!$staff && $tableId) {
+            (new DiningTable($this->db))->verifyPublicAccess($tableId, Request::query('token'));
         }
 
         // Riders only need the delivery board (driver-board); keep restaurant data out of their payload.
@@ -27,6 +31,6 @@ final class BootstrapController extends Controller
             $tableId = 0;
         }
 
-        respond(html_safe_data((new BootstrapModel($this->db))->get($staff, $tableId)));
+        respond((new BootstrapModel($this->db))->get($staff, $tableId));
     }
 }

@@ -53,9 +53,9 @@ function valid_phone(mixed $value): string
     return \App\Core\Validator::phone($value);
 }
 
-function valid_pin(mixed $pin): string
+function valid_pin(mixed $pin, ?string $role = null): string
 {
-    return \App\Core\Validator::pin($pin);
+    return \App\Core\Validator::pin($pin, $role);
 }
 
 function html_safe_data(mixed $value): mixed

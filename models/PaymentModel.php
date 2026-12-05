@@ -21,6 +21,11 @@ final class PaymentModel extends Model
             fail('Choose a valid order, payment method and discount type.');
         }
 
+        $providerReference = null;
+        if ($method !== 'cash') {
+            $providerReference = valid_text($data['providerReference'] ?? null, 'Payment reference number', 120);
+        }
+
         $db = $this->db;
         $db->beginTransaction();
         try {
@@ -42,26 +47,41 @@ final class PaymentModel extends Model
 
             $subtotal = (float)$order['subtotal'];
             $discount = 0.0;
+            $vatExemptSale = 0.0;
+            $eligibleAmount = 0.0;
             if ($discountType !== 'none') {
                 $customerName = valid_text($data['customerName'] ?? null, 'Name on ID', 120);
                 $idNumber = valid_text($data['idNumber'] ?? null, 'ID number', 80);
-                $discount = round($subtotal * 0.20, 2);
+                $eligibleAmount = money($data['eligibleAmount'] ?? $subtotal, 'Senior/PWD eligible amount', 0.01);
+                if ($eligibleAmount - $subtotal > 0.01) {
+                    fail('The senior/PWD eligible amount cannot be more than the order subtotal.', 422);
+                }
+                $eligibleAmount = round(min($eligibleAmount, $subtotal), 2);
+                // PH Senior/PWD discount: 20% discount + VAT exemption on the eligible portion.
+                // Prices are VAT-inclusive, so remove 12% VAT from the eligible portion first.
+                $vatExemptSale = round($eligibleAmount / 1.12, 2);
+                $seniorDiscount = round($vatExemptSale * 0.20, 2);
+                $discount = round($eligibleAmount - ($vatExemptSale - $seniorDiscount), 2);
             } else {
                 $customerName = '';
                 $idNumber = '';
             }
             $due = round($subtotal - $discount, 2);
+            if ($due < 0) {
+                $due = 0.0;
+            }
             $tendered = money($data['tendered'] ?? $due, 'Amount tendered');
-            if ($tendered < $due) {
+            if ($tendered + 0.001 < $due) {
                 fail('Payment tendered is less than the amount due.', 422);
             }
             $change = $method === 'cash' ? round($tendered - $due, 2) : 0.0;
 
             $stmt = $db->prepare(
-                "INSERT INTO payments (order_id,kind,method,subtotal,discount_amount,amount,tendered,change_amount,staff_id)
-                 VALUES (?,'sale',?,?,?,?,?,?,?)"
+                "INSERT INTO payments (order_id,kind,method,subtotal,discount_amount,amount,tendered,change_amount,provider_reference,staff_id)
+                 VALUES (?,'sale',?,?,?,?,?,?,?,?)"
             );
-            $stmt->execute([$id, $method, $subtotal, $discount, $due, $tendered, $change, $staff['id']]);
+            $stmt->execute([$id, $method, $subtotal, $discount, $due, $tendered, $change, $providerReference, $staff['id']]);
+            $paymentId = (int)$db->lastInsertId();
             if ($discount > 0) {
                 $stmt = $db->prepare(
                     'INSERT INTO discounts (order_id,type,customer_name,id_number,amount,staff_id) VALUES (?,?,?,?,?,?)'
@@ -82,8 +102,12 @@ final class PaymentModel extends Model
         }
 
         return [
+            'receiptNo' => 'LR-' . date('Ymd') . '-' . str_pad((string)$paymentId, 6, '0', STR_PAD_LEFT),
+            'providerReference' => $providerReference,
             'subtotal' => $subtotal,
             'discount' => $discount,
+            'eligibleAmount' => $eligibleAmount,
+            'vatExemptSale' => $vatExemptSale,
             'due' => $due,
             'tendered' => $tendered,
             'change' => $change,
@@ -152,22 +176,26 @@ final class PaymentModel extends Model
                 );
                 $stmt->execute([$id, $staff['id']]);
 
-                $deductions = $db->prepare(
-                    "SELECT stock_item_id, -SUM(quantity_change) AS quantity
-                     FROM stock_movements WHERE reason = 'order_deduction' AND reference = ?
-                     GROUP BY stock_item_id"
-                );
-                $deductions->execute(['Order #' . $id]);
-                $restore = $db->prepare('UPDATE stock_items SET quantity = quantity + ? WHERE id = ?');
-                $movement = $db->prepare(
-                    "INSERT INTO stock_movements (stock_item_id,quantity_change,reason,reference,staff_id)
-                     VALUES (?,?,'adjustment',?,?)"
-                );
-                foreach ($deductions->fetchAll() as $row) {
-                    $restore->execute([$row['quantity'], $row['stock_item_id']]);
-                    $movement->execute([
-                        $row['stock_item_id'], $row['quantity'], 'Void order #' . $id, $staff['id'],
-                    ]);
+                // Only restore stock automatically when the kitchen has not started.
+                // For preparing/ready/served orders the ingredients may already have been used.
+                if (in_array($currentStatus, ['new', 'pending'], true)) {
+                    $deductions = $db->prepare(
+                        "SELECT stock_item_id, -SUM(quantity_change) AS quantity
+                         FROM stock_movements WHERE reason = 'order_deduction' AND reference = ?
+                         GROUP BY stock_item_id"
+                    );
+                    $deductions->execute(['Order #' . $id]);
+                    $restore = $db->prepare('UPDATE stock_items SET quantity = quantity + ? WHERE id = ?');
+                    $movement = $db->prepare(
+                        "INSERT INTO stock_movements (stock_item_id,quantity_change,reason,reference,staff_id)
+                         VALUES (?,?,'adjustment',?,?)"
+                    );
+                    foreach ($deductions->fetchAll() as $row) {
+                        $restore->execute([$row['quantity'], $row['stock_item_id']]);
+                        $movement->execute([
+                            $row['stock_item_id'], $row['quantity'], 'Void order #' . $id, $staff['id'],
+                        ]);
+                    }
                 }
                 $db->prepare(
                     "UPDATE orders SET status = 'cancelled' WHERE id = ? AND status NOT IN ('paid','refunded')"

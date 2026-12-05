@@ -23,7 +23,7 @@ final class CashierController extends Controller
 
     public function voidOrder(): void
     {
-        $staff = require_role('cashier', 'owner');
+        $staff = require_role('waiter', 'cashier', 'owner');
         (new PaymentModel($this->db))->refundOrVoid('void', $this->data(), $staff);
         respond(['ok' => true]);
     }

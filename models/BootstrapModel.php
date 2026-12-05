@@ -26,20 +26,31 @@ final class BootstrapModel extends Model
         unset($item);
 
         $cats = $db->query('SELECT name FROM categories ORDER BY sort_order')->fetchAll(PDO::FETCH_COLUMN);
-        $tables = $db->query('SELECT id, seats FROM dining_tables WHERE is_active = 1 ORDER BY id')->fetchAll();
+        $tables = $db->query('SELECT id, seats, access_token FROM dining_tables WHERE is_active = 1 ORDER BY id')->fetchAll();
         $settings = [];
         foreach ($db->query('SELECT setting_key, setting_value FROM settings') as $row) {
             $settings[$row['setting_key']] = (int)$row['setting_value'];
         }
 
-        $orderSql = 'SELECT o.id, o.table_id, o.status, o.created_at, o.subtotal, oi.menu_item_id, oi.item_name, oi.unit_price, oi.quantity, oi.note
-                     FROM orders o JOIN order_items oi ON oi.order_id = o.id';
         $params = [];
         if (!$staff) {
-            $orderSql .= ' WHERE o.table_id = ? AND o.status NOT IN (\'paid\', \'cancelled\', \'refunded\')';
+            $orderSql = 'SELECT o.id, o.table_id, o.status, o.created_at, o.subtotal, oi.menu_item_id, oi.item_name, oi.unit_price, oi.quantity, oi.note
+                     FROM orders o JOIN order_items oi ON oi.order_id = o.id
+                     WHERE o.table_id = ? AND o.status NOT IN (\'paid\', \'cancelled\', \'refunded\')
+                     ORDER BY o.id DESC, oi.id';
             $params[] = $tableId;
+        } else {
+            $recentCutoff = $this->driver() === 'sqlite' ? "datetime('now','-1 day')" : 'DATE_SUB(NOW(), INTERVAL 1 DAY)';
+            $orderSql = 'SELECT o.id, o.table_id, o.status, o.created_at, o.subtotal, oi.menu_item_id, oi.item_name, oi.unit_price, oi.quantity, oi.note
+                     FROM orders o
+                     JOIN order_items oi ON oi.order_id = o.id
+                     JOIN (
+                        SELECT id FROM orders
+                        WHERE status NOT IN (\'paid\', \'cancelled\', \'refunded\') OR created_at >= ' . $recentCutoff . '
+                        ORDER BY id DESC LIMIT 200
+                     ) recent ON recent.id = o.id
+                     ORDER BY o.id DESC, oi.id';
         }
-        $orderSql .= ' ORDER BY o.id DESC, oi.id';
         $stmt = $db->prepare($orderSql);
         $stmt->execute($params);
         $orders = [];
@@ -59,8 +70,25 @@ final class BootstrapModel extends Model
         }
         $orders = array_values($orders);
 
-        $openBills = $db->query("SELECT table_id FROM bill_requests WHERE status = 'open'")->fetchAll(PDO::FETCH_COLUMN);
-        $openCalls = $db->query("SELECT table_id, message FROM table_calls WHERE status = 'open' ORDER BY id")->fetchAll();
+        $openBillsSql = "SELECT table_id FROM bill_requests WHERE status = 'open'";
+        $openCallsSql = "SELECT table_id, message FROM table_calls WHERE status = 'open' ORDER BY id";
+        $openParams = [];
+        if (!$staff && $tableId > 0) {
+            $openBillsSql .= ' AND table_id = ?';
+            $openCallsSql = "SELECT table_id, message FROM table_calls WHERE status = 'open' AND table_id = ? ORDER BY id";
+            $openParams = [$tableId];
+        }
+        $openBillsStmt = $db->prepare($openBillsSql);
+        $openBillsStmt->execute($openParams);
+        $openBills = $openBillsStmt->fetchAll(PDO::FETCH_COLUMN);
+        $openCallsStmt = $db->prepare($openCallsSql);
+        $openCallsStmt->execute($openParams);
+        $openCalls = $openCallsStmt->fetchAll();
+
+        $tableTokens = [];
+        foreach ($tables as $table) {
+            $tableTokens[(string)(int)$table['id']] = $table['access_token'] ?? '';
+        }
 
         if (!$staff) {
             return [
@@ -147,6 +175,7 @@ final class BootstrapModel extends Model
         return [
             'MENU' => $menu, 'CATS' => $cats, 'TB' => array_map('intval', array_column($tables, 'id')),
             'SEATS' => array_map('intval', array_column($tables, 'seats')),
+            'TT' => $isOwner ? $tableTokens : (object)[],
             'S' => [
                 'orders' => $orders, 'bill' => array_map('intval', $openBills),
                 'calls' => array_map(

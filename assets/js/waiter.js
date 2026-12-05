@@ -7,7 +7,7 @@ const R = {
     nav: [
       ['tables', 'Tables', 'layout-grid'],
       ['order', 'Take order', 'clipboard-pen'],
-      ['ready', 'Ready to serve', 'concierge-bell'],
+      ['ready', 'Ready / Approve', 'concierge-bell'],
     ],
   },
 };
@@ -36,13 +36,13 @@ const V = {
     return `<div class="two rev"><div class="col">${browse()}</div><div class="card col rise" style="align-self:start"><h3>Current order</h3><select onchange="U.cur.tb=+this.value"><option value="0">Choose a table</option>${L(
       TB.filter((n) => tstat(n)[0] == 'Free' || n == c.tb),
       (n) => `<option value="${n}" ${n == c.tb ? 'selected' : ''}>Table ${n}</option>`
-    )}</select>${c.it.length ? L(c.it, ([i, q]) => `<div class="row sp"><span>${ico(M(i).e)} ${M(i).n}</span><b>${q}×</b></div>`) : '<p class="mut">Tap + to add dishes.</p>'}<div class="row sp"><b>Total</b><b class="big" style="font-size:22px">${P(t)}</b></div><button class="btn w" data-a="place">Place order</button></div></div>`;
+    )}</select>${c.it.length ? L(c.it, ([i, q]) => `<div class="row sp"><span>${ico(M(i).e)} ${esc(M(i)?.n || 'Item')}</span><b>${q}×</b></div>`) : '<p class="mut">Tap + to add dishes.</p>'}<div class="row sp"><b>Total</b><b class="big" style="font-size:22px">${P(t)}</b></div><button class="btn w" data-a="place">Place order</button></div></div>`;
   },
   'waiter.ready': () => {
-    const v = live().filter((o) => o.st == 'ready');
-    return v.length
-      ? `<div class="grid stag">${L(v, (o) => `<div class="card tint col"><div class="row sp"><b>Table ${o.tb}</b>${chip('Waiting ' + ago(o.t), 'ok')}</div><div class="body mut">${lines(o)}</div><div class="act"><button class="btn" data-a="st" data-v="${o.id}:served">Mark served</button></div></div>`)}</div>`
-      : empty('sparkles', 'All caught up', 'No dishes are waiting to be served.');
+    const pending = live().filter((o) => o.st == 'pending');
+    const ready = live().filter((o) => o.st == 'ready');
+    if (!pending.length && !ready.length) return empty('sparkles', 'All caught up', 'No online orders to confirm and no dishes waiting to be served.');
+    return `${pending.length ? `<h3>Needs confirmation</h3><div class="grid stag">${L(pending, (o) => `<div class="card tint col"><div class="row sp"><b>Table ${o.tb}</b>${chip('Pending ' + ago(o.t), 'warn')}</div><div class="body mut">${lines(o)}</div><div class="act row"><button class="btn" data-a="st" data-v="${o.id}:new">Approve</button><button class="btn g" data-a="void" data-v="${o.id}">Reject</button></div></div>`)}</div>` : ''}${ready.length ? `<h3 style="margin-top:14px">Ready to serve</h3><div class="grid stag">${L(ready, (o) => `<div class="card tint col"><div class="row sp"><b>Table ${o.tb}</b>${chip('Waiting ' + ago(o.t), 'ok')}</div><div class="body mut">${lines(o)}</div><div class="act"><button class="btn" data-a="st" data-v="${o.id}:served">Mark served</button></div></div>`)}</div>` : ''}`;
   },
 };
 const A = {
@@ -105,7 +105,7 @@ const A = {
     const t = o.reduce((a, x) => a + sum(x), 0),
       fr = TB.filter((k) => tstat(k)[0] == 'Free');
     modal(
-      `<h2>Table ${n}</h2><p class="mut">${o.map(lines).join('; ')}</p><div class="row sp" style="margin:14px 0"><b>Total</b><b>${P(t)}</b></div><div class="col"><label class="mut">Split the bill evenly between</label><div class="row"><input type="number" min="1" value="2" oninput="$('#spa').textContent=P(${t}/Math.max(1,this.value))"><b id="spa" style="white-space:nowrap">${P(t / 2)}</b></div><label class="mut">Move this table to</label>${fr.length ? `<div class="row"><select id="mv">${L(fr, (k) => `<option>${k}</option>`)}</select><button class="btn" data-a="move" data-v="${n}">Move order</button></div>` : '<p class="mut">No free tables.</p>'}</div>`
+      `<h2>Table ${n}</h2><p class="mut">${o.map(lines).join('; ')}</p><div class="row sp" style="margin:14px 0"><b>Total</b><b>${P(t)}</b></div><div class="col"><label class="mut">Split the bill evenly (calculator only)</label><div class="row"><input type="number" min="1" value="2" oninput="$('#spa').textContent=P(${t}/Math.max(1,this.value))"><b id="spa" style="white-space:nowrap">${P(t / 2)}</b></div><label class="mut">Move this table to</label>${fr.length ? `<div class="row"><select id="mv">${L(fr, (k) => `<option>${k}</option>`)}</select><button class="btn" data-a="move" data-v="${n}">Move order</button></div>` : '<p class="mut">No free tables.</p>'}</div>`
     );
   },
   move: async (n) => {
@@ -127,6 +127,17 @@ const A = {
       await API.load();
       render();
       toast(`Order #${i} is ${s}`);
+    } catch (error) {
+      toast(error.message);
+    }
+  },
+  void: async (id) => {
+    if (!confirm(`Reject/void order #${id}?`)) return;
+    try {
+      await API.action('void', { orderId: +id });
+      await API.load();
+      render();
+      toast(`Order #${id} cancelled`);
     } catch (error) {
       toast(error.message);
     }

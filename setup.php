@@ -8,17 +8,31 @@ if (PHP_SAPI !== 'cli') {
     exit("Run setup from the command line: php setup.php\n");
 }
 
-function execute_sql_file(PDO $db, string $path): void
+function execute_sql_file(PDO $db, string $path, bool $tolerateDuplicates = false): void
 {
     $sql = file_get_contents($path);
     if ($sql === false) {
         throw new RuntimeException('Could not read SQL file: ' . basename($path));
     }
     foreach (preg_split('/;\s*(?:\r?\n|$)/', trim($sql)) ?: [] as $statement) {
-        if (trim($statement) !== '') {
+        $statement = trim($statement);
+        if ($statement === '') {
+            continue;
+        }
+        try {
             $result = $db->query($statement);
             if ($result instanceof PDOStatement) {
                 $result->closeCursor();
+            }
+        } catch (PDOException $error) {
+            $sqlState = (string)$error->getCode();
+            $message = strtolower($error->getMessage());
+            $duplicate = in_array($sqlState, ['42S21', '42S01', '23000'], true)
+                || str_contains($message, 'duplicate column')
+                || str_contains($message, 'duplicate key')
+                || str_contains($message, 'already exists');
+            if (!$tolerateDuplicates || !$duplicate) {
+                throw $error;
             }
         }
     }
@@ -53,7 +67,7 @@ function migrate_database(PDO $db): void
         if ($check->fetchColumn()) {
             continue;
         }
-        execute_sql_file($db, $path);
+        execute_sql_file($db, $path, true);
         $record->execute([$name]);
         fwrite(STDOUT, "Applied migration {$name}.\n");
     }
@@ -81,8 +95,10 @@ try {
             throw new RuntimeException('Set a unique LANAY_' . $prefix . '_PASSWORD of at least 12 characters in .env before setup.');
         }
         $pin = app_config('LANAY_' . $prefix . '_PIN');
-        if (!is_string($pin) || !preg_match('/^\d{4}$/', $pin)) {
-            throw new RuntimeException('Set LANAY_' . $prefix . '_PIN to exactly 4 digits in .env before setup.');
+        $minPin = $role === 'owner' ? 6 : 4;
+        if (!is_string($pin) || !preg_match('/^\d{4,8}$/', $pin) || strlen($pin) < $minPin) {
+            $rule = $role === 'owner' ? 'at least 6 digits (4-8 digits allowed)' : '4 to 8 digits';
+            throw new RuntimeException('Set LANAY_' . $prefix . '_PIN to ' . $rule . ' in .env before setup.');
         }
         $exists->execute([$email]);
         if (!$exists->fetchColumn()) {

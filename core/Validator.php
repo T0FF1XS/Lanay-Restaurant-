@@ -36,10 +36,13 @@ final class Validator
         return $phone;
     }
 
-    public static function pin(mixed $pin): string
+    public static function pin(mixed $pin, ?string $role = null): string
     {
-        if (!is_string($pin) || !preg_match('/^\d{4}$/', $pin)) {
-            Response::fail('PIN must be exactly 4 digits.', 422);
+        if (!is_string($pin) || !preg_match('/^\d{4,8}$/', $pin)) {
+            Response::fail('PIN must be 4 to 8 digits.', 422);
+        }
+        if ($role === 'owner' && strlen($pin) < 6) {
+            Response::fail('Owner PIN must be at least 6 digits.', 422);
         }
         return $pin;
     }
