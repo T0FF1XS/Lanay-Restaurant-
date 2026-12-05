@@ -21,7 +21,6 @@ views/                    PHP view templates and shared layout partials
 database/                 Canonical schema, seed data and numbered migrations
 assets/                   Public browser assets (css/, js/, img/, icons.svg)
 customer/                 Redirect stub that keeps customer/index.html?table=N QR links working
-legacy/                   Archived first-generation MVC files (not used by the app)
 tests/, tools/            CLI checks and helpers
 ```
 
@@ -101,7 +100,7 @@ Use a separate staging database and preferably a staging subdomain or subdirecto
 
 ## Staff access and permissions
 
-Select a station from the home page and sign in with that account's 4-digit PIN on the keypad. PIN and password hashes are verified server-side, a PIN must be unique within its role, and after 5 wrong PINs from one address sign-in is blocked for 15 minutes; PHP sessions use HttpOnly/SameSite cookies, session ID rotation, and a CSRF token for authenticated mutations. The API—not the selected HTML page—enforces roles:
+Select a station from the home page and sign in with that account's PIN on the keypad (4 digits for waiter, kitchen, cashier and driver; 6 to 8 digits for the owner, who taps Sign in). PIN and password hashes are verified server-side, a PIN must be unique within its role, and after 10 wrong PINs from one address sign-in is blocked for 15 minutes; PHP sessions use HttpOnly/SameSite cookies, session ID rotation, and a CSRF token for authenticated mutations. The API—not the selected HTML page—enforces roles:
 
 - **Waiter:** place orders, serve ready orders, move tables and clear waiter calls
 - **Kitchen:** advance tickets, change item availability and log waste

@@ -50,7 +50,6 @@ $steps = [
           <a href="#delivery">Delivery</a>
           <a href="#how">How it works</a>
           <a class="pill" href="#inquire">Request a quote</a>
-          <a class="staff-link" href="<?= $asset('index.php?page=staff') ?>">Staff sign in</a>
         </nav>
       </div>
     </header>
@@ -228,8 +227,7 @@ $steps = [
 
     <footer class="foot">
       <div class="wrap foot-in">
-        <span>&copy; <?= date('Y') ?> Lanay Restaurant</span>
-        <a href="<?= $asset('index.php?page=staff') ?>">Staff sign in</a>
+        <span><a class="quiet" href="<?= $asset('index.php?page=staff') ?>" rel="nofollow">&copy;</a> <?= date('Y') ?> Lanay Restaurant</span>
       </div>
     </footer>
 

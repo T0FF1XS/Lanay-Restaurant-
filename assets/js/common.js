@@ -79,9 +79,12 @@ const shell = (anim) => {
   const al = alerts().length;
   return `<div class="shell"><aside class="side"><img class="brand-s" src="${LOGO}" alt="Lanay Restaurant">${nav}<button class="nav" style="margin-top:auto" data-a="out"><b>${ico('log-out')}</b><span>Sign out</span></button></aside><main class="main"><header class="top"><img class="brand-t" src="${LOGO}" alt=""><h1>${r.nav.find((n) => n[0] == scr)[1]}</h1>${chip(r.n)}<button class="btn g ${al ? 'ping' : ''}" data-a="bell">${ico('bell')} ${al || ''}</button></header>${page}</main></div>`;
 };
+const PIN_MAX = () => (ROLE == 'owner' ? 8 : 4);
+const PIN_MIN = () => (ROLE == 'owner' ? 6 : 4);
 const login = (anim) => {
   const r = R[ROLE];
-  return `<div class="login ${anim ? 'in' : ''}"><img class="brand rise" src="${LOGO}" alt="Lanay Restaurant"><h2 class="rise">${r.n}</h2><p class="mut rise">Enter your 4-digit PIN.</p><div class="row dots rise">${L([0, 1, 2, 3], (i) => `<i class="${i < U.pin.length ? 'f' : ''}"></i>`)}</div><div class="pad rise">${L(['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'], (k) => (k ? `<button data-a="key" data-v="${k}">${k}</button>` : '<span></span>'))}</div><a class="btn g" href="${appUrl('index.php?page=staff')}">Back to roles</a></div>`;
+  const owner = ROLE == 'owner';
+  return `<div class="login ${anim ? 'in' : ''}"><img class="brand rise" src="${LOGO}" alt="Lanay Restaurant"><h2 class="rise">${r.n}</h2><p class="mut rise">${owner ? 'Enter your 6 to 8 digit PIN, then tap Sign in.' : 'Enter your 4-digit PIN.'}</p><div class="row dots rise">${L(Array.from({ length: PIN_MAX() }, (_, i) => i), (i) => `<i class="${i < U.pin.length ? 'f' : ''}"></i>`)}</div><div class="pad rise">${L(['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'], (k) => (k ? `<button data-a="key" data-v="${k}">${k}</button>` : '<span></span>'))}</div>${owner ? `<button class="btn rise" data-a="pinGo" ${U.pin.length < PIN_MIN() ? 'disabled' : ''}>Sign in</button>` : ''}<a class="btn g" href="${appUrl('index.php?page=staff')}">Back to roles</a></div>`;
 };
 let me = null,
   scr = '',
@@ -152,9 +155,12 @@ const A_COMMON = {
   key: async (k) => {
     if (U.busy) return;
     if (k == '⌫') U.pin = U.pin.slice(0, -1);
-    else if (U.pin.length < 4) U.pin += k;
+    else if (U.pin.length < PIN_MAX()) U.pin += k;
     render();
-    if (U.pin.length != 4) return;
+    if (ROLE != 'owner' && U.pin.length == PIN_MAX()) await A_COMMON.pinGo();
+  },
+  pinGo: async () => {
+    if (U.busy || U.pin.length < PIN_MIN()) return;
     U.busy = true;
     try {
       await API.loginPin(U.pin, ROLE);

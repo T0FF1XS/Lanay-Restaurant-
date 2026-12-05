@@ -1,5 +1,6 @@
 <?php
 $title = 'Lanay Staff';
+$extraHead = '<meta name="robots" content="noindex, nofollow" />';
 require __DIR__ . '/layout/head.php';
 $icons = App\Core\View::asset('assets/icons.svg');
 $stationUrl = static fn(string $page): string => App\Core\View::asset('index.php?page=' . $page);

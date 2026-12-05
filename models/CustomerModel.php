@@ -77,7 +77,7 @@ final class CustomerModel extends Model
             }
 
             $normalized = [];
-            $query = $db->prepare('SELECT name, is_available FROM menu_items WHERE id = ?');
+            $query = $db->prepare('SELECT m.name, m.is_available, c.name AS category FROM menu_items m JOIN categories c ON c.id = m.category_id WHERE m.id = ?');
             foreach ($items as $item) {
                 if (!is_array($item) || !isset($item['id'], $item['quantity'])) {
                     fail('Each delivery item needs a menu item id and quantity.');
@@ -91,6 +91,9 @@ final class CustomerModel extends Model
                 $menuItem = $query->fetch();
                 if (!$menuItem || !(int)$menuItem['is_available']) {
                     fail('A selected item is sold out or no longer available.', 409);
+                }
+                if ($menuItem['category'] === 'Unlimited') {
+                    fail('The unlimited promo is for dining in only and cannot be delivered.', 422);
                 }
                 $normalized[] = [
                     'id' => (int)$itemId, 'name' => $menuItem['name'], 'quantity' => (int)$quantity,

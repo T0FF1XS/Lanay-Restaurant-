@@ -168,7 +168,7 @@ final class CateringModel extends Model
 
         $normalized = [];
         $seen = [];
-        $query = $this->db->prepare('SELECT id, name, is_available FROM menu_items WHERE id = ?');
+        $query = $this->db->prepare('SELECT m.id, m.name, m.is_available, c.name AS category FROM menu_items m JOIN categories c ON c.id = m.category_id WHERE m.id = ?');
         foreach ($items as $item) {
             if (!is_array($item) || !isset($item['id'], $item['quantity'])) {
                 fail('Each catering item needs a menu item id and quantity.');
@@ -182,6 +182,9 @@ final class CateringModel extends Model
             $menuItem = $query->fetch();
             if (!$menuItem || !(int)$menuItem['is_available']) {
                 fail('A selected catering item is sold out or no longer available.', 409);
+            }
+            if ($menuItem['category'] === 'Unlimited') {
+                fail('The unlimited promo is for dining in only and cannot be added to catering.', 422);
             }
             $seen[$itemId] = true;
             $normalized[] = ['id' => (int)$itemId, 'name' => $menuItem['name'], 'quantity' => (int)$quantity];

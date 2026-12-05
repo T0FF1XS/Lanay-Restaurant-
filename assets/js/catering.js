@@ -70,6 +70,7 @@ const createPicker = ({ list, hint, idPrefix, maxQty, showPrice, emptyHint, onCh
   const render = (items, categories) => {
     menu = items;
     const groups = categories
+      .filter((name) => name !== 'Unlimited')
       .map((name) => [name, items.filter((item) => item.c === name && item.on)])
       .filter(([, dishes]) => dishes.length);
     list.innerHTML = groups

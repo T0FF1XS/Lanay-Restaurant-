@@ -28,7 +28,7 @@ $schema = preg_replace('/ENUM\([^)]*\)/', 'TEXT', $schema) ?? $schema;
 $schema = preg_replace('/UNIQUE KEY \w+ \(([^)]*)\)/', 'UNIQUE ($1)', $schema) ?? $schema;
 $schema = preg_replace('/,\s*KEY \w+ \([^)]*\)/', '', $schema) ?? $schema;
 $schema = str_replace(' ON UPDATE CURRENT_TIMESTAMP', '', $schema);
-$schema .= ";\nALTER TABLE staff ADD COLUMN pin_hash TEXT NULL;\nCREATE TABLE login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL, role TEXT NOT NULL, attempted_at INTEGER NOT NULL)";
+$schema .= ";\nALTER TABLE staff ADD COLUMN pin_hash TEXT NULL;\nCREATE TABLE IF NOT EXISTS login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL, role TEXT NOT NULL, attempted_at INTEGER NOT NULL)";
 foreach (explode(';', $schema) as $statement) {
     if (trim($statement) !== '') $db->exec($statement);
 }
@@ -38,13 +38,19 @@ foreach (explode(';', $seed) as $statement) {
 }
 $staff = $db->prepare('INSERT INTO staff (name,email,password_hash,pin_hash,role) VALUES (?,?,?,?,?)');
 foreach ([
-    ['Test Owner', 'owner@example.test', 'owner', 'Owner-Test-Pass-2026', '4444'],
+    ['Test Owner', 'owner@example.test', 'owner', 'Owner-Test-Pass-2026', '444444'],
     ['Test Waiter', 'waiter@example.test', 'waiter', 'Waiter-Test-Pass-2026', '1111'],
     ['Test Kitchen', 'kitchen@example.test', 'kitchen', 'Kitchen-Test-Pass-2026', '2222'],
     ['Test Cashier', 'cashier@example.test', 'cashier', 'Cashier-Test-Pass-2026', '3333'],
     ['Test Driver', 'driver@example.test', 'driver', 'Driver-Test-Pass-2026', '5555'],
 ] as [$name, $email, $role, $password, $pin]) {
     $staff->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), password_hash($pin, PASSWORD_DEFAULT), $role]);
+}
+
+$tableTokens = [];
+foreach ($db->query('SELECT id FROM dining_tables')->fetchAll(PDO::FETCH_COLUMN) as $tableId) {
+    $tableTokens[(int)$tableId] = bin2hex(random_bytes(32));
+    $db->prepare('UPDATE dining_tables SET access_token = ? WHERE id = ?')->execute([$tableTokens[(int)$tableId], $tableId]);
 }
 
 $socket = stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
@@ -74,7 +80,8 @@ $server = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $root], [
 if (!is_resource($server)) throw new RuntimeException('Could not start the PHP API test server.');
 
 $assertions = 0;
-$request = static function (string $action, ?array $payload = null, ?array $auth = null, bool $public = false) use ($baseUrl, &$assertions, &$pipes, &$server): array {
+$request = static function (string $action, ?array $payload = null, ?array $auth = null, bool $public = false) use ($baseUrl, &$assertions, &$pipes, &$server, $db): array {
+    if ($public) $db->exec('DELETE FROM rate_limits');
     $method = $payload === null ? 'GET' : 'POST';
     $query = $baseUrl . '?action=' . rawurlencode($action);
     if ($public) $query .= '&public=1';
@@ -176,11 +183,13 @@ try {
     $check($invalidLogin['_status'] === 401, 'authentication rejects an incorrect password');
     $pinOk = $request('login-pin', ['role' => 'waiter', 'pin' => '1111'], ['cookie' => '', 'csrf' => '']);
     $check($pinOk['_status'] === 200 && $pinOk['staff']['role'] === 'waiter', 'PIN sign-in opens the matching role');
-    $pinWrongRole = $request('login-pin', ['role' => 'owner', 'pin' => '1111'], ['cookie' => '', 'csrf' => '']);
+    $pinWrongRole = $request('login-pin', ['role' => 'cashier', 'pin' => '1111'], ['cookie' => '', 'csrf' => '']);
     $check($pinWrongRole['_status'] === 401, 'a PIN only works for its own role');
+    $ownerShortPin = $request('login-pin', ['role' => 'owner', 'pin' => '4444'], ['cookie' => '', 'csrf' => '']);
+    $check($ownerShortPin['_status'] === 422, 'owner PIN must be at least 6 digits');
     $pinBadFormat = $request('login-pin', ['role' => 'waiter', 'pin' => '12ab'], ['cookie' => '', 'csrf' => '']);
-    $check($pinBadFormat['_status'] === 422, 'PIN must be 4 digits');
-    for ($i = 0; $i < 5; $i++) $request('login-pin', ['role' => 'kitchen', 'pin' => '0000'], ['cookie' => '', 'csrf' => '']);
+    $check($pinBadFormat['_status'] === 422, 'PIN must be 4 to 8 digits');
+    for ($i = 0; $i < 10; $i++) $request('login-pin', ['role' => 'kitchen', 'pin' => '0000'], ['cookie' => '', 'csrf' => '']);
     $pinBlocked = $request('login-pin', ['role' => 'kitchen', 'pin' => '2222'], ['cookie' => '', 'csrf' => '']);
     $check($pinBlocked['_status'] === 429, 'repeated wrong PINs are throttled');
     $db->exec('DELETE FROM login_attempts');
@@ -198,25 +207,36 @@ try {
         'idempotencyKey' => 'public-missing-order-mode',
     ], null, true);
     $missingDineInTable = $request('order', [
-        'mode' => 'dine_in', 'table' => 999, 'items' => [['id' => $customerMenuItem, 'quantity' => 1]],
+        'mode' => 'dine_in', 'table' => 999, 'tableToken' => str_repeat('a', 64), 'items' => [['id' => $customerMenuItem, 'quantity' => 1]],
         'idempotencyKey' => 'public-invalid-dine-in-table',
     ], null, true);
     $check($wrongOrderMode['_status'] === 400 && $missingOrderMode['_status'] === 400
-        && $missingDineInTable['_status'] === 400
+        && $missingDineInTable['_status'] === 404
         && (int)$db->query("SELECT COUNT(*) FROM orders WHERE idempotency_key IN ('public-delivery-as-table-order','public-missing-order-mode','public-invalid-dine-in-table')")->fetchColumn() === 0,
         'public table orders require explicit Dine in mode and a valid table');
-    $customerOrder = $request('order', [
+    $noTokenOrder = $request('order', [
         'mode' => 'dine_in', 'table' => 4, 'items' => [['id' => $customerMenuItem, 'quantity' => 1]],
+        'idempotencyKey' => 'public-no-token-order',
+    ], null, true);
+    $wrongTokenOrder = $request('order', [
+        'mode' => 'dine_in', 'table' => 4, 'tableToken' => $tableTokens[3], 'items' => [['id' => $customerMenuItem, 'quantity' => 1]],
+        'idempotencyKey' => 'public-wrong-token-order',
+    ], null, true);
+    $check($noTokenOrder['_status'] === 403 && $wrongTokenOrder['_status'] === 403
+        && (int)$db->query("SELECT COUNT(*) FROM orders WHERE idempotency_key IN ('public-no-token-order','public-wrong-token-order')")->fetchColumn() === 0,
+        'table orders without the correct QR token are refused');
+    $customerOrder = $request('order', [
+        'mode' => 'dine_in', 'table' => 4, 'tableToken' => $tableTokens[4], 'items' => [['id' => $customerMenuItem, 'quantity' => 1]],
         'idempotencyKey' => 'public-customer-order',
     ], null, true);
     $check($customerOrder['_status'] === 201, 'unauthenticated customer can place a Dine in order for a valid table');
     $invalidCustomerBootstrap = $request('bootstrap', null, null, true);
     $check($invalidCustomerBootstrap['_status'] === 200, 'public bootstrap remains available without a dining table');
-    $call = $request('call', ['table' => 1], null, true);
-    $duplicateCall = $request('call', ['table' => 1], null, true);
-    $bill = $request('bill', ['table' => 1], null, true);
+    $call = $request('call', ['table' => 1, 'tableToken' => $tableTokens[1]], null, true);
+    $duplicateCall = $request('call', ['table' => 1, 'tableToken' => $tableTokens[1]], null, true);
+    $bill = $request('bill', ['table' => 1, 'tableToken' => $tableTokens[1]], null, true);
     $feedback = $request('feedback', [
-        'table' => 1, 'name' => 'Guest', 'rating' => 5, 'comment' => 'Great service',
+        'table' => 1, 'tableToken' => $tableTokens[1], 'name' => 'Guest', 'rating' => 5, 'comment' => 'Great service',
     ], null, true);
     $check($call['_status'] === 200 && $duplicateCall['_status'] === 200
         && (int)$db->query("SELECT COUNT(*) FROM table_calls WHERE table_id = 1 AND status = 'open'")->fetchColumn() === 1,
@@ -225,7 +245,7 @@ try {
         'customer bill requests are recorded once per open table request');
     $check($feedback['_status'] === 201 && (int)$db->query('SELECT COUNT(*) FROM feedback')->fetchColumn() === 1,
         'customer feedback is recorded against a valid table');
-    $invalidFeedback = $request('feedback', ['table' => 1, 'rating' => 6], null, true);
+    $invalidFeedback = $request('feedback', ['table' => 1, 'tableToken' => $tableTokens[1], 'rating' => 6], null, true);
     $check($invalidFeedback['_status'] === 400, 'customer feedback rejects out-of-range ratings');
     $invalidDeliveryPhone = $request('customer-delivery', [
         'mode' => 'delivery', 'name' => 'Customer', 'phone' => 'not a phone', 'address' => '123 Sample Street',
@@ -244,6 +264,17 @@ try {
     ], null, true);
     $db->prepare('UPDATE menu_items SET is_available = 1 WHERE id = ?')->execute([$customerMenuItem]);
     $check($soldOutDeliveryItem['_status'] === 409, 'public delivery requests reject sold-out menu items');
+    $unlimitedItem = (int)$db->query("SELECT m.id FROM menu_items m JOIN categories c ON c.id = m.category_id WHERE c.name = 'Unlimited' LIMIT 1")->fetchColumn();
+    $unlimitedDelivery = $request('customer-delivery', [
+        'mode' => 'delivery', 'name' => 'Customer', 'phone' => '5551234567', 'address' => '123 Sample Street',
+        'items' => [['id' => $unlimitedItem, 'quantity' => 1]], 'requestKey' => 'delivery-unlimited-item',
+    ], null, true);
+    $unlimitedCatering = $request('catering-inquiry', [
+        'name' => 'Customer', 'phone' => '5551234567', 'eventDate' => date('Y-m-d', strtotime('+30 days')), 'guestCount' => 20,
+        'requirements' => 'Unlimited promo test', 'items' => [['id' => $unlimitedItem, 'quantity' => 1]], 'requestKey' => 'catering-unlimited-item',
+    ], null, true);
+    $check($unlimitedItem > 0 && $unlimitedDelivery['_status'] === 422 && $unlimitedCatering['_status'] === 422,
+        'the dine-in Unlimited promo cannot be added to delivery or catering requests');
     $deliveryPayload = [
         'mode' => 'delivery', 'name' => 'Customer One', 'phone' => '+1 (555) 123-4567', 'address' => '123 Sample Street, Unit 4',
         'items' => [['id' => $customerMenuItem, 'quantity' => 2]], 'requestKey' => 'delivery-valid-request',
@@ -452,7 +483,7 @@ try {
         'orderId' => $created['id'], 'method' => 'cash', 'discountType' => 'senior',
         'customerName' => 'Test Guest', 'idNumber' => 'ID-123', 'tendered' => 500,
     ], $cashier);
-    $check($payment['_status'] === 201 && (float)$payment['discount'] === 67.0 && (float)$payment['due'] === 268.0 && (float)$payment['change'] === 232.0, 'cashier payment applies the 20% discount and calculates change');
+    $check($payment['_status'] === 201 && (float)$payment['discount'] === 95.71 && (float)$payment['due'] === 239.29 && (float)$payment['change'] === 260.71, 'cashier payment applies the senior VAT-exempt 20% discount and calculates change');
     $duplicatePayment = $request('payment', [
         'orderId' => $created['id'], 'method' => 'cash', 'discountType' => 'none', 'tendered' => 500,
     ], $cashier);
@@ -484,6 +515,7 @@ try {
     $request('status', ['orderId' => $cardOrder['id'], 'status' => 'served'], $waiter);
     $cardPayment = $request('payment', [
         'orderId' => $cardOrder['id'], 'method' => 'card', 'discountType' => 'none',
+        'providerReference' => 'CARD-REF-001',
     ], $cashier);
     $check($cardPayment['_status'] === 201 && (float)$cardPayment['change'] === 0.0,
         'cashier can record non-cash payments without calculating cash change');
@@ -518,8 +550,8 @@ try {
         && count($ownerBootstrap['T']['deliveryRequests']) === 3 && count($ownerBootstrap['T']['cateringInquiries']) === 2
         && $ownerBootstrap['T']['cateringInquiries'][0][10] === [['California Maki', 30]],
         'owner bootstrap includes actionable delivery and multi-item catering requests');
-    $check(in_array('&lt;script&gt;alert(1)&lt;/script&gt;', array_column($ownerBootstrap['T']['cateringInquiries'], 5), true),
-        'customer catering text is escaped for the Owner UI');
+    $check(in_array('<script>alert(1)</script>', array_column($ownerBootstrap['T']['cateringInquiries'], 5), true),
+        'customer catering text is returned raw for the Owner UI to escape on render');
     $check(count($ownerBootstrap['S']['fb']) === 1 && count($ownerBootstrap['T']['disc']) === 1
         && count($ownerBootstrap['T']['best']) > 0 && (float)$ownerBootstrap['T']['sales'] > 0,
         'owner reports include feedback, discounts, paid best sellers and sales totals');

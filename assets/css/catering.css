@@ -636,19 +636,12 @@ textarea {
   }
 }
 
-/* Staff sign-in button in the header (stays visible on mobile) */
-.nav nav a.staff-link {
-  display: inline-block;
-  padding: 8px 14px;
-  border: 1.5px solid var(--ac);
-  border-radius: 999px;
-  color: var(--ac);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.nav nav a.staff-link:hover {
-  background: var(--soft);
+/* Staff entry is the (c) in the footer: looks like plain text */
+.foot a.quiet,
+.foot a.quiet:hover {
+  color: inherit;
+  text-decoration: none;
+  cursor: default;
 }
 
 @media (max-width: 560px) {
@@ -656,7 +649,6 @@ textarea {
     gap: 8px;
   }
 
-  .nav nav a.staff-link,
   .nav nav .pill {
     padding: 7px 11px;
     font-size: 13px;
