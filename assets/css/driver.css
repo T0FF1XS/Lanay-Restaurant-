@@ -1,0 +1,192 @@
+/* Driver station + delivery map (also used by the owner's tracking view) */
+[data-role="driver"] {
+  --ac: #1f6f5c;
+  --soft: #def0ea;
+}
+
+.dm-slot {
+  position: relative;
+  height: min(56dvh, 520px);
+  min-height: 300px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #ebe5dc;
+}
+
+.dm-slot .dmap,
+.dm-slot-inner {
+  position: absolute;
+  inset: 0;
+}
+
+.dm-note {
+  padding: 24px;
+  text-align: center;
+  color: var(--mut);
+}
+
+.leaflet-container {
+  font-family: inherit;
+}
+
+.dm-icon {
+  background: none;
+  border: 0;
+}
+
+.dm-pin {
+  --c: #b3262c;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: var(--c);
+  border: 2px solid #fff;
+  box-shadow: 0 4px 10px #0005;
+  margin: 2px 0 0 0;
+}
+
+.dm-pin b {
+  transform: rotate(45deg);
+  color: #fff;
+  font: 700 12px/1 Poppins, system-ui, sans-serif;
+}
+
+.dm-pin.mine {
+  --c: #b3262c;
+}
+
+.dm-pin.ready {
+  --c: #1f6f5c;
+}
+
+.dm-pin.soon {
+  --c: #c98a1b;
+}
+
+.dm-pin.dest {
+  --c: #2d2220;
+}
+
+.dm-pin.sel {
+  outline: 3px solid #2b72ff;
+  outline-offset: 1px;
+  width: 38px;
+  height: 38px;
+}
+
+.dm-me {
+  position: relative;
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.dm-me i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: #2b72ff;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 8px #0006;
+}
+
+.dm-me::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 2px solid #2b72ff;
+  opacity: 0;
+  animation: dmpulse 2s ease-out infinite;
+}
+
+@keyframes dmpulse {
+  from {
+    transform: scale(0.8);
+    opacity: 0.7;
+  }
+
+  to {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.dj-card .btn,
+.dj-card .btn .i {
+  vertical-align: middle;
+}
+
+.dj-card .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+  line-height: 1.2;
+}
+
+.dj-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dj-actions .btn {
+  flex: 1 1 130px;
+}
+
+.dj-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--mut);
+}
+
+.dj-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.dj-route {
+  font-weight: 600;
+  color: var(--ac);
+}
+
+.dj-done {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.dj-done:first-of-type {
+  border-top: 0;
+}
+
+.dm-modal-map {
+  position: relative;
+  height: min(60dvh, 420px);
+  min-height: 260px;
+  margin-top: 12px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dm-me::after {
+    animation: none;
+  }
+}
